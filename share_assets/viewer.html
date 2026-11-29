@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="robots" content="noindex,nofollow" />
+  <meta name="referrer" content="no-referrer" />
+  <title>NEXERA 3D</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: #0b0d10; color: #e6e8eb; }
+    body { display: flex; flex-direction: column; height: 100dvh; }
+    header { padding: 10px 14px; background: #111418; border-bottom: 1px solid #22262c; }
+    header b { letter-spacing: .5px; }
+    .banner { margin-top: 6px; font-size: 11.5px; color: #f0d98a; line-height: 1.35; }
+    #stage { position: relative; flex: 1; min-height: 0; }
+    model-viewer { position: absolute; inset: 0; width: 100%; height: 100%; background: radial-gradient(circle at 50% 40%, #1b2028, #0b0d10 75%); --poster-color: transparent; }
+    #ar-btn { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); background: #2563eb; color: #fff;
+      border: 0; border-radius: 24px; padding: 12px 20px; font-size: 15px; font-weight: 600; box-shadow: 0 4px 14px #0008; }
+    #msg { position: absolute; inset: 0; display: none; place-items: center; text-align: center; padding: 24px; color: #f2a6a6; background: #0b0d10; z-index: 5; }
+    details { background: #111418; border-top: 1px solid #22262c; padding: 8px 14px calc(8px + env(safe-area-inset-bottom)); max-height: 46dvh; overflow-y: auto; }
+    summary { cursor: pointer; font-size: 13px; color: #aab2bd; padding: 4px 0; }
+    .layer { display: grid; grid-template-columns: 22px 1fr 110px; gap: 8px; align-items: center; margin: 8px 0; font-size: 14px; }
+    .sw { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 6px; }
+    input[type=range] { width: 100%; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+    td { padding: 3px 0; } td:last-child { text-align: right; color: #cfd5de; }
+    .note { font-size: 11.5px; color: #a9cde6; margin: 6px 0; }
+    .tiny { font-size: 11px; color: #7b8494; margin-top: 8px; }
+  </style>
+  <script type="module" src="/vendor/model-viewer.min.js"></script>
+</head>
+<body>
+  <header>
+    <b>NEXERA 3D</b>
+    <div class="banner" id="banner">Research/demo only. Segmentation is dataset-provided, not detected by NEXERA. Not for diagnosis.</div>
+  </header>
+
+  <div id="stage">
+    <model-viewer id="mv" alt="3D brain with highlighted tumor" camera-controls touch-action="pan-y"
+      ar ar-modes="webxr scene-viewer quick-look" ar-scale="auto" ar-placement="floor"
+      shadow-intensity="0.6" exposure="1.1" environment-image="neutral" interaction-prompt="auto"
+      camera-orbit="0deg 80deg auto" min-camera-orbit="auto auto 6%">
+      <button slot="ar-button" id="ar-btn">View in your space (AR)</button>
+    </model-viewer>
+    <div id="msg"></div>
+  </div>
+
+  <details id="panel" open>
+    <summary>Layers and measurements</summary>
+    <div id="layers"></div>
+    <table id="meas"></table>
+    <div id="notes"></div>
+    <div class="tiny" id="expiry"></div>
+  </details>
+
+  <script>
+    const token = location.pathname.split('/')[2]
+    const mv = document.getElementById('mv')
+    const msg = document.getElementById('msg')
+    const fail = (t) => { msg.textContent = t; msg.style.display = 'grid' }
+    const pretty = (k) => k.replace(/^tumor_/, '').replace(/_/g, ' ')
+
+    let info = null
+    const base = {}        // layer -> original RGBA base colour factor
+    const state = {}       // layer -> { visible, alpha }
+
+    mv.addEventListener('error', () => fail('Could not load the 3D model. The link may have expired.'))
+    mv.src = `/s/${token}/model.glb`
+
+    function applyLayer(name) {
+      const m = (mv.model?.materials || []).find((x) => x.name === name)
+      if (!m || !base[name]) return
+      const st = state[name]
+      const c = base[name].slice()
+      c[3] = st.visible ? st.alpha : 0
+      try { m.setAlphaMode('BLEND') } catch (e) {}
+      m.pbrMetallicRoughness.setBaseColorFactor(c)
+    }
+
+    function buildControls() {
+      const box = document.getElementById('layers')
+      box.innerHTML = ''
+      for (const [name, s] of Object.entries(info.styles)) {
+        const mat = (mv.model?.materials || []).find((x) => x.name === name)
+        if (!mat) continue
+        base[name] = mat.pbrMetallicRoughness.baseColorFactor.slice()
+        state[name] = { visible: true, alpha: name === 'brain' ? Math.max(base[name][3], 0.3) : base[name][3] }
+        const row = document.createElement('div')
+        row.className = 'layer'
+        row.innerHTML = `<input type="checkbox" checked aria-label="show ${pretty(name)}">
+          <span><span class="sw" style="background:rgb(${s.rgb.join(',')})"></span>${pretty(name)}</span>
+          <input type="range" min="0" max="1" step="0.01" value="${state[name].alpha}" aria-label="${pretty(name)} opacity">`
+        const [cb, rng] = row.querySelectorAll('input')
+        cb.onchange = () => { state[name].visible = cb.checked; applyLayer(name) }
+        rng.oninput = () => { state[name].alpha = parseFloat(rng.value); applyLayer(name) }
+        box.appendChild(row)
+      }
+    }
+
+    function buildInfo() {
+      const m = info.measurements || {}
+      const w = m.whole_tumor
+      const rows = []
+      if (w) {
+        rows.push(['Whole tumor volume', `${w.volume_cm3.toFixed(2)} cm³`])
+        rows.push(['Extent (axis-aligned)', w.extent_mm.map((v) => v.toFixed(0)).join(' × ') + ' mm'])
+        rows.push(['Max diameter', `${w.max_diameter_mm.toFixed(1)} mm`])
+        for (const [k, v] of Object.entries(m)) if (k !== 'whole_tumor' && v) rows.push([pretty(k), `${v.volume_cm3.toFixed(2)} cm³`])
+      }
+      document.getElementById('meas').innerHTML = rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')
+      document.getElementById('notes').innerHTML = (info.notes || []).map((n) => `<div class="note"></div>`).join('')
+      document.querySelectorAll('#notes .note').forEach((el, i) => { el.textContent = info.notes[i] })
+      if (info.disclaimer) document.getElementById('banner').textContent = info.disclaimer
+      if (info.expires_at) document.getElementById('expiry').textContent =
+        'Link expires ' + new Date(info.expires_at * 1000).toLocaleString() + '. Drag to rotate, pinch to zoom.'
+    }
+
+    fetch(`/s/${token}/info.json`).then((r) => { if (!r.ok) throw new Error(); return r.json() })
+      .then((j) => { info = j; buildInfo(); if (mv.loaded) buildControls() })
+      .catch(() => fail('This link has expired or was revoked.'))
+    mv.addEventListener('load', () => { if (info) buildControls(); else { const t = setInterval(() => { if (info) { clearInterval(t); buildControls() } }, 100) } })
+  </script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+nibabel>=5.0
+numpy>=1.24
+scipy>=1.10
+scikit-image>=0.21
+trimesh>=4.0
+fast-simplification>=0.1.7   # mesh decimation (trimesh quadric decimation)
+pyvista>=0.43                # desktop viewer (app.py)
+matplotlib>=3.7              # overlay_check.py
+fastapi>=0.110               # web API (server.py)
+uvicorn[standard]>=0.27
+python-multipart>=0.0.9      # file uploads
+httpx>=0.27                  # test client
+pytest>=7.0
